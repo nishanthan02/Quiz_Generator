@@ -1348,12 +1348,12 @@ async def generate_feedback(
 
     # Atomic upsert — Postgres ON CONFLICT DO UPDATE with RETURNING
     stmt = pg_insert(StudentFeedback).values([
-        {"quiz_id": quiz_id, "student_id": sid, "status": "pending", "error_msg": None}
+        {"quiz_id": quiz_id, "student_id": sid, "status": "queued", "error_msg": None}
         for sid in students_to_process
     ]).on_conflict_do_update(
         index_elements=["quiz_id", "student_id"],
-        set_={"status": "pending", "error_msg": None},
-        where=(StudentFeedback.status == "failed")   # skip ready/approved/pending
+        set_={"status": "queued", "error_msg": None},
+        where=(StudentFeedback.status == "failed")   # skip ready/approved/queued/processing
     ).returning(StudentFeedback.id, StudentFeedback.student_id)
 
     result = await db.execute(stmt)
@@ -1400,7 +1400,8 @@ async def get_feedback_status(
             "status": row.StudentFeedback.status,
             "ai_text": row.StudentFeedback.ai_text,
             "final_text": row.StudentFeedback.final_text,
-            "error_msg": row.StudentFeedback.error_msg
+            "error_msg": row.StudentFeedback.error_msg,
+            "attempt_count": row.StudentFeedback.attempt_count or 0,
         } for row in rows
     ]
 
@@ -1485,7 +1486,7 @@ async def retry_feedback(
     if not fb:
         raise HTTPException(status_code=404, detail="Feedback record not found")
 
-    fb.status = "pending"
+    fb.status = "queued"
     fb.error_msg = None
     await db.commit()
 

@@ -64,17 +64,31 @@ def save_generated_questions_sync(job_id: int, questions_data: list):
                 quiz_id=job_id,
                 question_text=q_data.get("question", ""),
                 question_type=q_data.get("question_type", "mcq") or "mcq",
-                marks=1.0
+                marks=1.0,
+                topic=q_data.get("topic"),
+                explanation=q_data.get("explanation"),
             )
             db.add(new_q)
             db.flush() # get new_q.id
             
             correct_ans = q_data.get("correct_answer", "")
+            distractor_notes = q_data.get("distractor_notes") or {}
             for opt_text in q_data.get("options", []):
+                is_corr = (opt_text == correct_ans)
+                d_note = None
+                if not is_corr and isinstance(distractor_notes, dict):
+                    d_note = distractor_notes.get(opt_text)
+                    if not d_note:
+                        stripped_opt = opt_text.lstrip("ABCD").lstrip(". ").strip()
+                        for k, v in distractor_notes.items():
+                            if str(k).lstrip("ABCD").lstrip(". ").strip() == stripped_opt:
+                                d_note = v
+                                break
                 new_opt = Option(
                     question_id=new_q.id,
                     option_text=opt_text,
-                    is_correct=(opt_text == correct_ans)
+                    is_correct=is_corr,
+                    distractor_note=d_note
                 )
                 db.add(new_opt)
         db.commit()

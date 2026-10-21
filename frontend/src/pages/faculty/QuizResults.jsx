@@ -89,7 +89,6 @@ export default function QuizResults() {
   const handleGenerateConfirm = async () => {
     setShowConfirmModal(false);
     setGenerating(true);
-    setFeedbackCards([]);
     setTimeoutMsg(false);
 
     const students = resolvedStudents();
@@ -103,6 +102,11 @@ export default function QuizResults() {
     try {
       const res = await api.generateFeedback(id, payload);
       toast.success(`${res.queued} tasks queued, ${res.skipped} skipped.`, { id: tid });
+      // Fetch status immediately so cards render in 'queued' state right away
+      try {
+        const initialCards = await api.getFeedbackStatus(id);
+        setFeedbackCards(initialCards);
+      } catch (_) {}
       startPolling();
     } catch (err) {
       toast.error(getApiErrorMessage(err, "Failed to queue feedback"), { id: tid });
@@ -111,6 +115,7 @@ export default function QuizResults() {
   };
 
   const startPolling = () => {
+    if (pollRef.current) clearInterval(pollRef.current);
     pollStartRef.current = Date.now();
     pollRef.current = setInterval(async () => {
       const elapsed = (Date.now() - pollStartRef.current) / 1000;
@@ -123,10 +128,10 @@ export default function QuizResults() {
       try {
         const cards = await api.getFeedbackStatus(id);
         setFeedbackCards(cards);
-        const allDone = cards.every(c => c.status !== "pending");
+        const allDone = cards.every(c => c.status !== "queued" && c.status !== "processing" && c.status !== "pending");
         if (allDone) { clearInterval(pollRef.current); setGenerating(false); }
       } catch (e) { /* ignore poll errors */ }
-    }, 3000);
+    }, 2500);
   };
 
   const handleApprove = async (card, text) => {
@@ -155,10 +160,10 @@ export default function QuizResults() {
   const handleRetry = async (card) => {
     try {
       await api.retryFeedback(id, card.student_id);
-      setFeedbackCards(prev => prev.map(c => c.student_id === card.student_id ? { ...c, status: "pending", error_msg: null } : c));
-      if (!pollRef.current) startPolling();
-      toast.success("Retrying...");
-    } catch (err) { toast.error(getApiErrorMessage(err, "Failed")); }
+      setFeedbackCards(prev => prev.map(c => c.student_id === card.student_id ? { ...c, status: "queued", error_msg: null } : c));
+      startPolling();
+      toast.success("Retrying task...");
+    } catch (err) { toast.error(getApiErrorMessage(err, "Failed to retry")); }
   };
 
   const handleApproveAllReady = async () => {
@@ -178,6 +183,10 @@ export default function QuizResults() {
 
   const attempted = results.filter(r => r.attempted).length;
   const readyCount = feedbackCards.filter(c => c.status === "ready").length;
+  const totalFeedbacks = feedbackCards.length;
+  const completedCount = feedbackCards.filter(c => ["ready", "approved", "skipped", "failed"].includes(c.status)).length;
+  const inProgressCount = feedbackCards.filter(c => ["queued", "processing", "pending"].includes(c.status)).length;
+  const progressPercent = totalFeedbacks > 0 ? Math.round((completedCount / totalFeedbacks) * 100) : 0;
 
   return (
     <div className="space-y-6">
@@ -246,16 +255,35 @@ export default function QuizResults() {
           </div>
 
           <button onClick={() => studentCount > 0 && setShowConfirmModal(true)} disabled={studentCount === 0 || generating} className="px-5 py-2 bg-violet-600 text-white rounded-lg text-sm font-medium hover:bg-violet-700 disabled:opacity-50 transition-colors">
-            {generating ? "Generating..." : `Generate for ${studentCount} students`}
+            {generating ? "Queued / Generating..." : `Generate for ${studentCount} students`}
           </button>
+
+          {/* Progress Bar for Bulk Processing */}
+          {totalFeedbacks > 0 && (generating || inProgressCount > 0) && (
+            <div className="bg-white border border-violet-200 rounded-lg p-3.5 space-y-2 shadow-sm">
+              <div className="flex justify-between items-center text-xs font-semibold text-violet-900">
+                <span className="flex items-center space-x-1.5">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-violet-600" />
+                  <span>Processing {completedCount} / {totalFeedbacks} feedbacks...</span>
+                </span>
+                <span className="text-violet-700">{progressPercent}%</span>
+              </div>
+              <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                <div
+                  className="bg-violet-600 h-2 rounded-full transition-all duration-500 ease-out"
+                  style={{ width: `${progressPercent}%` }}
+                ></div>
+              </div>
+            </div>
+          )}
 
           {/* Review Panel */}
           {feedbackCards.length > 0 && (
             <div className="space-y-3 border-t border-violet-200 pt-4">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-violet-900">Review Panel</h3>
+                <h3 className="text-sm font-semibold text-violet-900">Review Panel ({feedbackCards.length})</h3>
                 {readyCount > 0 && (
-                  <button onClick={handleApproveAllReady} className="text-xs px-3 py-1 bg-green-600 text-white rounded-lg hover:bg-green-700">
+                  <button onClick={handleApproveAllReady} className="text-xs px-3 py-1 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors">
                     Approve All Ready ({readyCount})
                   </button>
                 )}
@@ -270,18 +298,22 @@ export default function QuizResults() {
                         <p className="text-xs text-slate-400">{card.student_email}</p>
                       </div>
                       <div className="flex items-center space-x-3">
-                        <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${
-                          card.status === "ready" ? "bg-blue-100 text-blue-700" :
+                        <span className={`text-xs px-2.5 py-0.5 rounded-full font-semibold flex items-center space-x-1 ${
+                          card.status === "queued" ? "bg-amber-50 text-amber-700 border border-amber-200" :
+                          card.status === "processing" ? "bg-blue-50 text-blue-700 border border-blue-200" :
+                          card.status === "ready" ? "bg-emerald-100 text-emerald-800" :
                           card.status === "approved" ? "bg-green-100 text-green-700" :
                           card.status === "skipped" ? "bg-slate-100 text-slate-500" :
                           card.status === "failed" ? "bg-red-100 text-red-700" :
                           "bg-amber-100 text-amber-600"
                         }`}>
-                          {card.status === "pending" ? "⏳ Generating..." :
+                          {card.status === "queued" ? "⏳ Queued" :
+                           card.status === "processing" ? "⚙️ Processing..." :
                            card.status === "ready" ? "✅ Ready" :
                            card.status === "approved" ? "✓ Approved" :
                            card.status === "skipped" ? "⊘ Skipped" :
-                           "❌ Failed"}
+                           card.status === "failed" ? "❌ Failed" :
+                           "⏳ Generating..."}
                         </span>
                         {card.status !== "approved" && (
                           <button onClick={() => handleDelete(card)} className="text-xs text-red-500 hover:text-red-700" title="Remove">
@@ -300,7 +332,7 @@ export default function QuizResults() {
                             onChange={e => setEditText(e.target.value)}
                           />
                         ) : (
-                          <p className="text-sm text-slate-600 bg-slate-50 rounded p-3 leading-relaxed">
+                          <p className="text-sm text-slate-600 bg-slate-50 rounded p-3 leading-relaxed whitespace-pre-line">
                             {card.final_text || card.ai_text}
                           </p>
                         )}
@@ -318,9 +350,15 @@ export default function QuizResults() {
                       </>
                     )}
                     {card.status === "failed" && (
-                      <div className="space-y-1">
-                        <p className="text-xs text-red-500">{card.error_msg}</p>
-                        <button onClick={() => handleRetry(card)} className="flex items-center space-x-1 text-xs px-3 py-1 bg-red-50 text-red-700 border border-red-200 rounded hover:bg-red-100">
+                      <div className="space-y-2">
+                        <p className="text-xs text-red-600 font-medium">{card.error_msg}</p>
+                        {card.ai_text && (
+                          <div className="bg-slate-50 border border-slate-200 rounded p-2.5 text-xs text-slate-700">
+                            <span className="font-semibold text-slate-800 block mb-1">Offline Fallback Feedback:</span>
+                            <p className="whitespace-pre-line">{card.ai_text}</p>
+                          </div>
+                        )}
+                        <button onClick={() => handleRetry(card)} className="flex items-center space-x-1 text-xs px-3 py-1 bg-red-50 text-red-700 border border-red-200 rounded hover:bg-red-100 transition-colors">
                           <RefreshCw className="w-3 h-3" /><span>Retry</span>
                         </button>
                       </div>

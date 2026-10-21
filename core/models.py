@@ -110,6 +110,8 @@ class Question(Base):
     question_text = Column(Text, nullable=False)
     question_type = Column(String, nullable=False, default='mcq') # 'mcq', 'true_false', etc.
     marks = Column(Float, default=1.0)
+    topic = Column(String, nullable=True)
+    explanation = Column(Text, nullable=True)
     
     quiz = relationship("Quiz", back_populates="questions")
     options = relationship("Option", back_populates="question", cascade="all, delete-orphan")
@@ -122,6 +124,7 @@ class Option(Base):
     question_id = Column(Integer, ForeignKey("questions.id"), nullable=False)
     option_text = Column(String, nullable=False)
     is_correct = Column(Boolean, default=False, nullable=False)
+    distractor_note = Column(Text, nullable=True)
 
     question = relationship("Question", back_populates="options")
 
@@ -165,8 +168,9 @@ class StudentFeedback(Base):
     student_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     ai_text = Column(Text, nullable=True)       # raw LLM output
     final_text = Column(Text, nullable=True)    # approved/edited text
-    status = Column(String, default="pending")  # pending|ready|approved|skipped|failed
+    status = Column(String, default="pending")  # queued|processing|ready|approved|skipped|failed
     error_msg = Column(Text, nullable=True)     # reason if status=failed
+    attempt_count = Column(Integer, default=0, nullable=False)
     seen = Column(Boolean, default=False)       # cleared only via POST /mark-seen
     created_at = Column(DateTime, default=datetime.utcnow)
     approved_at = Column(DateTime, nullable=True)

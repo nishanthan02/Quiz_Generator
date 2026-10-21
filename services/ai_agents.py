@@ -59,7 +59,7 @@ def _get_client() -> genai.Client:
     return _gemini_client
 
 
-def _call_llm(model_id: str, prompt: str) -> str:
+def _call_llm(model_id: str, prompt: str, temperature: float = 0.7) -> str:
     """
     Unified wrapper to call various LLMs based on model_id.
     Returns the raw text of the first candidate.
@@ -70,6 +70,7 @@ def _call_llm(model_id: str, prompt: str) -> str:
         response = client.models.generate_content(
             model="gemini-2.5-flash",
             contents=prompt,
+            config={"temperature": temperature},
         )
         if not response.text:
             raise RuntimeError("Gemini returned an empty response.")
@@ -84,7 +85,7 @@ def _call_llm(model_id: str, prompt: str) -> str:
         response = client.chat.completions.create(
             model=model_id,
             messages=[{"role": "user", "content": prompt}],
-            temperature=0.7
+            temperature=temperature
         )
         return response.choices[0].message.content
         
@@ -97,7 +98,7 @@ def _call_llm(model_id: str, prompt: str) -> str:
         response = client.chat.completions.create(
             model=model_id,
             messages=[{"role": "user", "content": prompt}],
-            temperature=0.7
+            temperature=temperature
         )
         return response.choices[0].message.content
         
@@ -106,7 +107,8 @@ def _call_llm(model_id: str, prompt: str) -> str:
         client = cohere.ClientV2(os.getenv("COHERE_API_KEY"))
         response = client.chat(
             model=model_id,
-            messages=[{"role": "user", "content": prompt}]
+            messages=[{"role": "user", "content": prompt}],
+            temperature=temperature
         )
         return response.message.content[0].text
         
@@ -243,15 +245,22 @@ Do NOT group them in separate arrays or objects.
 No markdown fences, no preamble, no commentary. Pure JSON array only.
 Each element must follow this exact schema:
 {{
-  "question"      : "...",
-  "options"       : ["A. ...", "B. ...", "C. ...", "D. ..."],
-  "correct_answer": "A. ...",
-  "bloom_level"   : "{bloom_level}",
-  "difficulty"    : "{difficulty}",
-  "question_type" : "{question_type}"
+  "question"        : "...",
+  "options"         : ["A. ...", "B. ...", "C. ...", "D. ..."],
+  "correct_answer"  : "A. ...",
+  "topic"           : "short label, e.g. Deadlock conditions",
+  "explanation"     : "1-2 sentences, grounded only in the retrieved source chunk",
+  "distractor_notes": {{
+    "B. ...": "likely misconception that makes this option tempting",
+    "C. ...": "likely misconception that makes this option tempting",
+    "D. ...": "likely misconception that makes this option tempting"
+  }},
+  "bloom_level"     : "{bloom_level}",
+  "difficulty"      : "{difficulty}",
+  "question_type"   : "{question_type}"
 }}
 
-For Short Answer questions set "options" to [] and put the model answer in "correct_answer".
+For Short Answer questions set "options" to [], "distractor_notes" to {{}}, and put the model answer in "correct_answer".
 """.strip()
 
 

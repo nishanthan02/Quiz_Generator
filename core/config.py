@@ -61,6 +61,10 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     sqlite_db_path: str = "./quiz_app.db"
 
+    # --- Feedback Worker Throttling ---
+    feedback_worker_concurrency: int = 2
+    feedback_call_delay_seconds: float = 2.5
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
