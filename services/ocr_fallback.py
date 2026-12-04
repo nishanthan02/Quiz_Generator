@@ -9,10 +9,10 @@ logger = logging.getLogger(__name__)
 
 def extract_text_from_image(image_bytes: bytes, mime_type: str = "image/png") -> Optional[str]:
     """
-    Attempts to extract text (OCR) from an image using Gemini 1.5 Flash.
+    Attempts to extract text (OCR) from an image using Gemini 2.5 Flash.
     If Gemini fails (e.g., quota exhausted), falls back to GitHub Models (GPT-4o-mini).
     """
-    # 1. Primary: Gemini 1.5 Flash
+    # 1. Primary: Gemini 2.5 Flash
     text = _try_gemini_vision(image_bytes, mime_type)
     if text:
         return text
@@ -29,14 +29,15 @@ def extract_text_from_image(image_bytes: bytes, mime_type: str = "image/png") ->
 
 def _try_gemini_vision(image_bytes: bytes, mime_type: str) -> Optional[str]:
     try:
-        import google.generativeai as genai
+        from google import genai
+        from google.genai import types
         from core.config import settings
 
-        if not settings.gemini_api_key:
+        api_key = os.getenv("GOOGLE_API_KEY") or settings.gemini_api_key
+        if not api_key:
             return None
 
-        genai.configure(api_key=settings.gemini_api_key)
-        model = genai.GenerativeModel("gemini-1.5-flash")
+        client = genai.Client(api_key=api_key)
 
         prompt = (
             "Extract all the text from this image exactly as it appears. "
@@ -45,10 +46,13 @@ def _try_gemini_vision(image_bytes: bytes, mime_type: str) -> Optional[str]:
             "just the raw extracted text."
         )
 
-        response = model.generate_content([
-            prompt,
-            {"mime_type": mime_type, "data": image_bytes}
-        ])
+        response = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=[
+                types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
+                prompt,
+            ],
+        )
 
         if response and response.text:
             return response.text.strip()

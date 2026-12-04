@@ -22,7 +22,7 @@ class Settings(BaseSettings):
 
     # --- Gemini AI ---
     gemini_api_key: str
-    gemini_model: str = "gemini-1.5-flash"
+    gemini_model: str = "gemini-2.5-flash"
 
     # --- Additional Models ---
     github_token: str | None = None
