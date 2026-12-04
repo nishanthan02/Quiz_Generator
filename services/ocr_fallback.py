@@ -58,6 +58,7 @@ def _try_gemini_vision(image_bytes: bytes, mime_type: str) -> Optional[str]:
             return response.text.strip()
             
     except Exception as e:
+        print(f"[OCR] Gemini OCR failed: {e}")
         logger.error(f"Gemini OCR failed: {e}")
         return None
 
@@ -103,5 +104,6 @@ def _try_github_models_vision(image_bytes: bytes, mime_type: str) -> Optional[st
         return response.choices[0].message.content.strip()
 
     except Exception as e:
+        print(f"[OCR] GitHub Models OCR failed: {e}")
         logger.error(f"GitHub Models OCR failed: {e}")
         return None

@@ -24,22 +24,26 @@ def detect_doc_profile(page: fitz.Page, text: str) -> dict:
     # Calculate Tamil ratio
     profile["tamil_ratio"] = _calculate_tamil_ratio(text)
 
-    # Scanned detection
+    # Scanned / image-only / vector-outline detection
     word_count = len(text.split())
     if word_count < 15:
-        # Check image coverage
         images = page.get_images(full=True)
-        page_area = page.rect.width * page.rect.height
-        if page_area > 0:
-            for img in images:
-                try:
-                    bbox = page.get_image_bbox(img[0])
-                    img_area = bbox.width * bbox.height
-                    if img_area / page_area > 0.70:
-                        profile["is_scanned"] = True
-                        break
-                except Exception:
-                    pass
+        if word_count == 0 and (images or len(page.get_drawings()) > 10):
+            # Zero extractable text with visual content — needs OCR
+            profile["is_scanned"] = True
+        elif images:
+            page_area = page.rect.width * page.rect.height
+            total_img_area = 0.0
+            if page_area > 0:
+                for img in images:
+                    try:
+                        # PyMuPDF expects the full image tuple or image name (img[7]), not xref (img[0])
+                        bbox = page.get_image_bbox(img)
+                        total_img_area += bbox.width * bbox.height
+                    except Exception as e:
+                        logger.warning(f"get_image_bbox failed: {e}")
+                if total_img_area / page_area > 0.25:
+                    profile["is_scanned"] = True
 
     # Legacy font detection
     # Text exists, but ratio is low, and known fonts exist
@@ -116,14 +120,14 @@ def extract_text_from_pdf(
 
             # 4. Apply OCR Fallback if scanned or conversion failed
             if is_scanned:
-                logger.info(f"Triggering OCR for page {i+1}")
+                print(f"[TextExtractor] Triggering OCR for page {i+1}")
                 pix = page.get_pixmap(dpi=150)
                 image_bytes = pix.tobytes("png")
                 ocr_text = extract_text_from_image(image_bytes, "image/png")
                 if ocr_text:
                     page_text = ocr_text
                 else:
-                    logger.error(f"All OCR fallbacks failed for page {i+1}")
+                    print(f"[TextExtractor] All OCR fallbacks failed for page {i+1}")
                     failed_pages.append(i + 1)
                     page_text = ""
 
